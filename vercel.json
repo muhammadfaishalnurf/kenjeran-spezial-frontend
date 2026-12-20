@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://YOUR-RAILWAY-BACKEND.up.railway.app/api/:path*"
+      "destination": "https://kenjeran-spezial-backend-production.up.railway.app/api/:path*"
     }
   ]
 }
