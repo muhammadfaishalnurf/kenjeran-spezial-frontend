@@ -3,7 +3,7 @@ import {
   ArrowLeftRight, ArrowUpRight, BarChart3, Boxes,
   ChevronDown, CircleDollarSign, Clock3, FileSpreadsheet, LayoutDashboard,
   LogOut, Menu, Pencil, Plus, Printer, Search, Settings, ShoppingBag, ShoppingCart,
-  TrendingUp, Users, Wallet, X,
+  TrendingUp, Wallet, X,
 } from 'lucide-react'
 import { api, downloadFile } from './lib/api'
 
