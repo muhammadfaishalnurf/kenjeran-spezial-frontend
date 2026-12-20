@@ -8,12 +8,11 @@ import {
 import { api, downloadFile } from './lib/api'
 
 type User = { id: number; name: string; email: string; role: 'admin' | 'cashier' }
-type OneDriveStatus = {
+type GoogleSheetsStatus = {
   configured: boolean
   connected: boolean
-  account_name: string | null
   account_email: string | null
-  workbook: { id: string; name: string } | null
+  spreadsheet: { id: string; title: string; url: string } | null
   last_status: 'success' | 'failed' | 'conflict' | null
   last_message: string | null
   last_synced_at: string | null
@@ -40,7 +39,7 @@ const menu: { key: PageKey; label: string; icon: typeof LayoutDashboard }[] = [
   { key: 'pos', label: 'Kasir / POS', icon: ShoppingCart },
   { key: 'products', label: 'Produk', icon: ShoppingBag },
   { key: 'stock', label: 'Manajemen Stok', icon: Boxes },
-  { key: 'excel', label: 'Integrasi Excel', icon: FileSpreadsheet },
+  { key: 'excel', label: 'Integrasi Google Sheets', icon: FileSpreadsheet },
   { key: 'transactions', label: 'Riwayat Transaksi', icon: Clock3 },
   { key: 'sales', label: 'Laporan Penjualan', icon: BarChart3 },
   { key: 'finance', label: 'Laporan Keuangan', icon: Wallet },
@@ -62,7 +61,7 @@ const today = () => {
 function App() {
   const [user, setUser] = useState<User | null>(null)
   const [active, setActive] = useState<PageKey>(() => (
-    new URLSearchParams(window.location.search).has('onedrive') ? 'excel' : 'dashboard'
+    new URLSearchParams(window.location.search).has('google_sheets') ? 'excel' : 'dashboard'
   ))
   const [checking, setChecking] = useState(true)
   const [mobileNav, setMobileNav] = useState(false)
@@ -484,22 +483,28 @@ function StockPage({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function ExcelPage({ isAdmin }: { isAdmin: boolean }) {
-  const [status, setStatus] = useState<OneDriveStatus | null>(null)
-  const [files, setFiles] = useState<{ id: string; name: string }[]>([])
-  const [fileId, setFileId] = useState('')
+  const [status, setStatus] = useState<GoogleSheetsStatus | null>(null)
+  const [spreadsheetUrl, setSpreadsheetUrl] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const refresh = useCallback(async () => {
-    try { setStatus(await api<OneDriveStatus>('/onedrive/status')) }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Status OneDrive tidak dapat dimuat.') }
+    try {
+      const next = await api<GoogleSheetsStatus>('/google-sheets/status')
+      setStatus(next)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Status Google Sheets tidak dapat dimuat.')
+    }
   }, [])
   useEffect(() => {
-    const result = new URLSearchParams(window.location.search).get('onedrive')
+    setSpreadsheetUrl(status?.spreadsheet?.url || '')
+  }, [status?.spreadsheet?.url])
+  useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get('google_sheets')
     if (result) {
-      setMessage(result === 'connected' ? 'Akun Microsoft berhasil dihubungkan.' : 'Koneksi Microsoft belum selesai. Periksa konfigurasi dan coba lagi.')
+      setMessage(result === 'connected' ? 'Akun Google berhasil dihubungkan.' : 'Koneksi Google belum selesai. Periksa konfigurasi dan coba lagi.')
       const url = new URL(window.location.href)
-      url.searchParams.delete('onedrive')
+      url.searchParams.delete('google_sheets')
       window.history.replaceState({}, '', url.toString())
     }
     void refresh()
@@ -509,86 +514,76 @@ function ExcelPage({ isAdmin }: { isAdmin: boolean }) {
   const connect = async () => {
     setBusy(true); setError(''); setMessage('')
     try {
-      const result = await api<{ authorization_url: string }>('/onedrive/connect', { method: 'POST' })
+      const result = await api<{ authorization_url: string }>('/google-sheets/connect', { method: 'POST' })
       window.location.assign(result.authorization_url)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Koneksi OneDrive gagal dimulai.')
+      setError(reason instanceof Error ? reason.message : 'Koneksi Google gagal dimulai.')
       setBusy(false)
     }
   }
-  const loadFiles = async () => {
+  const selectSpreadsheet = async () => {
     setBusy(true); setError(''); setMessage('')
     try {
-      const result = await api<{ data: { id: string; name: string }[] }>('/onedrive/files')
-      setFiles(result.data)
-      setFileId(status?.workbook?.id || result.data[0]?.id || '')
-      if (!result.data.length) setMessage('Tidak ada file .xlsx di folder utama OneDrive. Unggah workbook terlebih dahulu.')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Daftar workbook tidak dapat dimuat.')
-    }
-    finally { setBusy(false) }
-  }
-  const selectFile = async () => {
-    if (!fileId) return
-    setBusy(true); setError(''); setMessage('')
-    try {
-      await api('/onedrive/file', { method: 'POST', body: JSON.stringify({ drive_item_id: fileId }) })
-      setMessage('Workbook utama berhasil dipilih.')
+      await api('/google-sheets/spreadsheet', {
+        method: 'POST',
+        body: JSON.stringify({ spreadsheet_url: spreadsheetUrl.trim() }),
+      })
+      setMessage('Google Sheets berhasil dipilih.')
       await refresh()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Workbook tidak dapat dipilih.')
+      setError(reason instanceof Error ? reason.message : 'URL Google Sheets tidak dapat disimpan.')
     }
     finally { setBusy(false) }
   }
   const syncNow = async () => {
     setBusy(true); setError(''); setMessage('')
     try {
-      const result = await api<{ message: string }>('/onedrive/sync', { method: 'POST' })
+      const result = await api<{ message: string }>('/google-sheets/sync', { method: 'POST' })
       setMessage(result.message)
       await refresh()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Sinkronisasi OneDrive gagal.')
+      setError(reason instanceof Error ? reason.message : 'Sinkronisasi Google Sheets gagal.')
       await refresh()
     }
     finally { setBusy(false) }
   }
   const disconnect = async () => {
-    if (!window.confirm('Lepas koneksi OneDrive? File workbook tidak akan dihapus.')) return
+    if (!window.confirm('Lepas koneksi Google? Spreadsheet tidak akan dihapus.')) return
     setBusy(true); setError(''); setMessage('')
     try {
-      await api('/onedrive/disconnect', { method: 'POST' })
-      setFiles([])
-      setMessage('Koneksi OneDrive dilepas. Workbook di OneDrive tidak dihapus.')
+      await api('/google-sheets/disconnect', { method: 'POST' })
+      setSpreadsheetUrl('')
+      setMessage('Koneksi Google dilepas. Spreadsheet tidak dihapus.')
       await refresh()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Koneksi OneDrive tidak dapat dilepas.')
+      setError(reason instanceof Error ? reason.message : 'Koneksi Google tidak dapat dilepas.')
     }
     finally { setBusy(false) }
   }
   const connected = Boolean(status?.connected)
-  const hasWorkbook = Boolean(status?.workbook)
+  const hasSpreadsheet = Boolean(status?.spreadsheet)
   const connectionLabel = !status
     ? 'Memeriksa koneksi'
     : !status.configured
       ? 'Konfigurasi server belum lengkap'
       : !connected
-        ? 'OneDrive belum terhubung'
-        : !hasWorkbook
-          ? 'Pilih workbook'
-          : 'OneDrive terhubung'
+        ? 'Google belum terhubung'
+        : !hasSpreadsheet
+          ? 'Masukkan URL spreadsheet'
+          : 'Google Sheets terhubung'
   const lastStatusLabel = status?.last_status === 'success' ? 'Berhasil'
     : status?.last_status === 'conflict' ? 'Konflik'
       : status?.last_status === 'failed' ? 'Gagal'
         : 'Belum ada'
   return <>
-    <PageHeading eyebrow="KONEKSI STOK" title="Integrasi Excel" description="Sinkronkan stok POS langsung ke workbook Excel di OneDrive; komputer toko tidak perlu menyala." action={isAdmin && connected && hasWorkbook && <button className="button button-primary" onClick={syncNow} disabled={busy}><ArrowLeftRight size={16} />{busy ? 'Menyinkronkan...' : 'Sinkronkan sekarang'}</button>} />
+    <PageHeading eyebrow="KONEKSI STOK" title="Integrasi Google Sheets" description="Sinkronkan stok POS dengan Google Sheets; proses berjalan di Railway sehingga komputer toko tidak perlu menyala." action={isAdmin && connected && hasSpreadsheet && <button className="button button-primary" onClick={syncNow} disabled={busy}><ArrowLeftRight size={16} />{busy ? 'Menyinkronkan...' : 'Sinkronkan sekarang'}</button>} />
     {error && <InlineError message={error} />}{message && <div className="alert alert-success">{message}</div>}
-    <section className="excel-hero panel"><div className="excel-file-icon"><FileSpreadsheet size={27} /></div><div className="excel-file-copy"><span className="eyebrow">WORKBOOK UTAMA</span><h2>{status?.workbook?.name || 'Belum dipilih'}</h2><p>{status?.account_email ? `OneDrive · ${status.account_email}` : 'Akun pribadi Microsoft OneDrive'}</p></div><span className={`badge ${connected && hasWorkbook ? 'badge-success' : 'badge-warning'}`}><i className="status-dot" />{connectionLabel}</span></section>
-    <div className="stats-grid sync-stats"><StatCard label="Koneksi OneDrive" value={connected ? 'Terhubung' : 'Belum terhubung'} icon={<FileSpreadsheet />} detail={status?.account_name || (status?.configured ? 'Akun Microsoft pribadi' : 'Isi variabel Microsoft Graph di Railway')} color={connected ? 'mint' : 'lavender'} /><StatCard label="Workbook terpilih" value={status?.workbook?.name || '—'} icon={<Boxes />} detail="File .xlsx pada OneDrive" color="peach" /><StatCard label="Status terakhir" value={lastStatusLabel} icon={<ArrowLeftRight />} detail={status?.last_message || 'Belum ada sinkronisasi'} color={status?.last_status === 'success' ? 'mint' : status?.last_status === 'conflict' ? 'peach' : 'lavender'} /><StatCard label="Sinkron berhasil" value={status?.last_synced_at ? new Date(status.last_synced_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '—'} icon={<Clock3 />} detail={status?.last_synced_at ? new Date(status.last_synced_at).toLocaleString('id-ID') : 'Belum pernah tersinkron'} color="rose" /></div>
+    <section className="excel-hero panel"><div className="excel-file-icon"><FileSpreadsheet size={27} /></div><div className="excel-file-copy"><span className="eyebrow">SPREADSHEET UTAMA</span><h2>{status?.spreadsheet?.title || 'Belum dipilih'}</h2><p>{status?.account_email ? `Google · ${status.account_email}` : 'Hubungkan akun Google yang memiliki akses ke spreadsheet.'}</p></div><span className={`badge ${connected && hasSpreadsheet ? 'badge-success' : 'badge-warning'}`}><i className="status-dot" />{connectionLabel}</span></section>
+    <div className="stats-grid sync-stats"><StatCard label="Koneksi Google" value={connected ? 'Terhubung' : 'Belum terhubung'} icon={<FileSpreadsheet />} detail={status?.account_email || (status?.configured ? 'Akun Google pribadi' : 'Isi variabel GOOGLE_* di Railway')} color={connected ? 'mint' : 'lavender'} /><StatCard label="Spreadsheet terpilih" value={status?.spreadsheet?.title || '—'} icon={<Boxes />} detail="Google Sheets native" color="peach" /><StatCard label="Status terakhir" value={lastStatusLabel} icon={<ArrowLeftRight />} detail={status?.last_message || 'Belum ada sinkronisasi'} color={status?.last_status === 'success' ? 'mint' : status?.last_status === 'conflict' ? 'peach' : 'lavender'} /><StatCard label="Sinkron berhasil" value={status?.last_synced_at ? new Date(status.last_synced_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '—'} icon={<Clock3 />} detail={status?.last_synced_at ? new Date(status.last_synced_at).toLocaleString('id-ID') : 'Belum pernah tersinkron'} color="rose" /></div>
     <div className="dashboard-grid">
-      <section className="panel sync-panel setup-panel"><div className="panel-heading"><div><h2>Koneksi Microsoft</h2><p>Kredensial dan token disimpan di backend Railway, bukan di tablet.</p></div></div><div className="sync-rules"><p>Status konfigurasi: <b>{status?.configured ? 'siap' : 'belum lengkap'}</b></p>{!connected && <button className="button button-primary" onClick={connect} disabled={busy || !isAdmin || !status?.configured}><ArrowUpRight size={16} />Hubungkan akun Microsoft</button>}{connected && <div className="excel-actions"><button className="button button-outline" onClick={loadFiles} disabled={busy || !isAdmin}><FileSpreadsheet size={15} />Pilih / ganti workbook</button><button className="button button-outline" onClick={disconnect} disabled={busy || !isAdmin}>Lepas koneksi</button></div>}{files.length > 0 && <div className="excel-actions"><label className="stock-sort-control"><span>File .xlsx di OneDrive</span><select value={fileId} onChange={(event) => setFileId(event.target.value)}>{files.map((file) => <option key={file.id} value={file.id}>{file.name}</option>)}</select></label><button className="button button-primary" onClick={selectFile} disabled={busy || !fileId}>Gunakan workbook</button></div>}{!status?.configured && <p>Atur <code>MICROSOFT_GRAPH_CLIENT_ID</code>, <code>MICROSOFT_GRAPH_CLIENT_SECRET</code>, <code>MICROSOFT_GRAPH_REDIRECT_URI</code>, dan <code>FRONTEND_URL</code> di environment Railway.</p>}{!isAdmin && <p>Aksi koneksi hanya tersedia untuk admin.</p>}</div></section>
-      <section className="panel sync-panel"><div className="panel-heading"><div><h2>Kolom workbook</h2><p>Data stok, bukan transaksi keuangan</p></div></div><div className="column-tags">{['Kode Barang', 'Nama Produk', 'Kategori', 'Motif', 'Ukuran', 'Harga Modal', 'Harga Jual', 'Stok Awal', 'Barang Masuk', 'Barang Keluar', 'Stok Akhir', 'Tanggal Update'].map((col) => <span key={col}>{col}</span>)}</div></section>
-      <section className="panel sync-panel"><div className="panel-heading"><div><h2>Aturan sinkronisasi</h2><p>Otomatis tiap 5 menit dan dapat dijalankan manual</p></div></div><ul className="sync-rules"><li>Unggah workbook .xlsx ke folder utama OneDrive, lalu pilih sebagai workbook utama di sini.</li><li>Naikkan kolom Barang Masuk/Keluar untuk mencatat pergerakan baru; jangan mengubah Stok Akhir secara langsung.</li><li>Kode barang harus cocok dengan POS. Perubahan data produk di Excel dan konflik eTag ditahan agar tidak menimpa perubahan.</li><li>Database POS tetap sumber utama; transaksi dan laporan keuangan tidak disimpan di workbook.</li><li>Jika terjadi konflik, status dan alasannya tampil di atas. Periksa workbook/riwayat POS lalu jalankan sinkronisasi lagi.</li></ul></section>
+      <section className="panel sync-panel setup-panel"><div className="panel-heading"><div><h2>Koneksi akun Google</h2><p>OAuth dan token disimpan terenkripsi di backend Railway, bukan di tablet.</p></div></div><div className="sync-rules"><p>Status konfigurasi: <b>{status?.configured ? 'siap' : 'belum lengkap'}</b></p>{!connected && <button className="button button-primary" onClick={connect} disabled={busy || !isAdmin || !status?.configured}><ArrowUpRight size={16} />Hubungkan akun Google</button>}{connected && <div className="excel-actions"><label className="stock-sort-control"><span>URL Google Sheets</span><input type="url" value={spreadsheetUrl} onChange={(event) => setSpreadsheetUrl(event.target.value)} placeholder="https://docs.google.com/spreadsheets/d/..." disabled={busy || !isAdmin} /></label><button className="button button-primary" onClick={selectSpreadsheet} disabled={busy || !isAdmin || !spreadsheetUrl.trim()}><FileSpreadsheet size={15} />Simpan spreadsheet</button><button className="button button-outline" onClick={disconnect} disabled={busy || !isAdmin}>Lepas koneksi</button></div>}{!status?.configured && <p>Atur <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GOOGLE_REDIRECT_URI</code>, dan <code>FRONTEND_URL</code> di environment Railway.</p>}{!isAdmin && <p>Aksi koneksi hanya tersedia untuk admin.</p>}</div></section>
+      <section className="panel sync-panel"><div className="panel-heading"><div><h2>Kolom spreadsheet</h2><p>Data stok, bukan transaksi keuangan</p></div></div><div className="column-tags">{['Kode Barang', 'Nama Produk', 'Kategori', 'Motif', 'Ukuran', 'Harga Modal', 'Harga Jual', 'Stok Awal', 'Barang Masuk', 'Barang Keluar', 'Stok Akhir', 'Tanggal Update'].map((col) => <span key={col}>{col}</span>)}</div></section>
+      <section className="panel sync-panel"><div className="panel-heading"><div><h2>Aturan sinkronisasi</h2><p>Otomatis tiap 5 menit dan dapat dijalankan manual</p></div></div><ul className="sync-rules"><li>Masukkan URL spreadsheet Google Sheets yang dapat diakses akun Google terhubung; tab Stock dan metadata dibuat otomatis bila belum ada.</li><li>Naikkan kolom Barang Masuk/Keluar untuk mencatat pergerakan baru; jangan mengubah Stok Akhir secara langsung.</li><li>Kode barang harus cocok dengan POS. Perubahan produk atau konflik terdeteksi akan ditahan agar tidak menimpa perubahan.</li><li>Database POS tetap sumber utama; transaksi dan laporan keuangan tidak disimpan di spreadsheet.</li><li>Jika terjadi konflik, status dan alasannya tampil di atas. Periksa spreadsheet/riwayat POS lalu jalankan sinkronisasi lagi.</li></ul></section>
     </div>
   </>
 }

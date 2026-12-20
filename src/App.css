@@ -276,6 +276,8 @@ tbody tr:hover { background: #fdfdfb; }
 .excel-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 9px; margin-top: 11px; }
 .excel-actions .stock-sort-control { flex: 1 1 200px; align-items: flex-start; flex-direction: column; white-space: normal; }
 .excel-actions .stock-sort-control select { width: 100%; }
+.excel-actions .stock-sort-control input { width: 100%; height: 36px; border: 1px solid #ebeae5; border-radius: 7px; padding: 0 10px; color: #393834; background: #fff; font-size: 10px; }
+.excel-actions .stock-sort-control input:focus { border-color: #a7b093; outline: 0; box-shadow: 0 0 0 3px #edf0e7; }
 .excel-actions .button { margin-top: 2px; }
 .setup-panel { grid-column: 1 / -1; }
 .sync-rules code { border-radius: 4px; background: #f4f3ef; padding: 2px 4px; color: #53584a; font-size: 9px; }
